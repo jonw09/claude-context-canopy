@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.1](https://github.com/jonw09/claude-context-canopy/compare/v0.5.0...v0.5.1) (2026-12-13)
+
+
+### Continuous Integration
+
+* pin GitHub Actions and move them to their latest releases ([#35](https://github.com/jonw09/claude-context-canopy/issues/35)) ([ee64151](https://github.com/jonw09/claude-context-canopy/commit/ee6415155182354f6a0f437af9a233ad9593cb4f))
+
 ## [0.5.0](https://github.com/jonw09/claude-context-canopy/compare/v0.4.0...v0.5.0) (2026-11-27)
 
 
