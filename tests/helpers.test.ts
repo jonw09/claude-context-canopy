@@ -4,7 +4,7 @@ import type { AgentRow } from '../types'
 import { billingFrom } from '../hooks/billing'
 import { atLeast, clip, describeTool, duration, money, tokens, until, windowLabel } from '../hooks/format'
 import { keepSessions, merge, splitFor, weigh } from '../hooks/estimate'
-import { familyOf, healthOf, modelLabel } from '../hooks/palette'
+import { effortFrom, effortLabel, familyOf, healthOf, modelLabel } from '../hooks/palette'
 import { overrideFrom, overridesFrom, settingsFrom } from '../hooks/settings'
 import { EMPTY_WATCH, type ShellRow, endShells, finishedIn, isWatching, readShells } from '../hooks/shells'
 import { buildTree, flatten } from '../hooks/tree'
@@ -110,6 +110,20 @@ describe('palette', () => {
     expect(modelLabel('claude-sonnet-5-5')).toBe('Sonnet 5.5')
     expect(modelLabel('claude-fable-5-1')).toBe('Fable 5.1')
     expect(modelLabel('claude-opus-4-20250514')).toBe('Opus 4')
+  })
+
+  test('an effort fits five columns', async () => {
+    expect(['low', 'medium', 'high', 'xhigh', 'max', 42].map(effortLabel)).toEqual(['low', 'med', 'high', 'xhigh', 'max', '42'])
+  })
+
+  test("the welcome logo's model line gives the effort of the model it names, and of no other", async () => {
+    expect(effortFrom('Opus 5.5 with xhigh effort', 'claude-opus-5-5')).toBe('xhigh')
+    expect(effortFrom('Opus 5.5 (1M context) with high effort', 'claude-opus-5-5[1m]')).toBe('high')
+    expect(effortFrom('Opus 5.5', 'claude-opus-5-5')).toBeUndefined()
+    expect(effortFrom('Opus 5.5 with high effort', 'claude-sonnet-5-5')).toBeUndefined()
+    expect(effortFrom('Opus 5.5 with high effort', 'claude-opus-5')).toBeUndefined()
+    expect(effortFrom(null, 'claude-opus-5-5')).toBeUndefined()
+    expect(effortFrom('Opus 5.5 with high effort', undefined)).toBeUndefined()
   })
 
   test('health is measured against the compaction point', async () => {

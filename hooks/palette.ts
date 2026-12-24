@@ -32,6 +32,19 @@ export function modelLabel(model: string): string {
   return `${familyName(familyOf(match[1]))} ${match[2]}${match[3] ? `.${match[3]}` : ''}`
 }
 
+/** An effort level in five columns or fewer: `medium` is `med`, and the rest are as Claude Code writes them. */
+export const effortLabel = (effort: string | number): string => (effort === 'medium' ? 'med' : String(effort).slice(0, 5))
+
+/**
+ * The effort in the welcome logo's model line, `Opus 5.5 with high effort`,
+ * where that line names `model`; one for another model says nothing of this one.
+ */
+export function effortFrom(line: string | null | undefined, model: string | undefined): string | undefined {
+  if (!line || !model || !line.startsWith(`${modelLabel(model)} `)) return undefined
+
+  return / with (\w+) effort\b/.exec(line)?.[1]
+}
+
 /** `warn` and `danger` are fractions of `limit`. */
 export function healthOf(used: number, limit: number, warn: number, danger: number): Health {
   const fill = limit > 0 ? used / limit : 0

@@ -624,3 +624,66 @@ test('a drawn band redraws each minute, so how long a shell has run and when a w
   expect(await ui.find({ type: 'Text', text: /Start dev server · npm run dev · 3m/ })).toBeDefined()
   await ui.unmount()
 })
+
+test("main's effort comes from the welcome logo, then from each request, and a switch of model clears it", async ($, on) => {
+  let model = 'claude-opus-5-5'
+  const clock = engine(on, { agents: [{ id: 'r', type: 'reviewer', description: 'Review', status: 'running' }] })
+  on('session.model', () => ({ value: model }))
+  // The reply is held open, so the band can be read while a request is under way.
+  let release = () => {}
+  let entered = () => {}
+  on('turn.step', async function* (_, e) {
+    await new Promise<void>(resolve => {
+      release = resolve
+      entered()
+    })
+
+    return {
+      turnId: e.turnId,
+      index: e.index,
+      answer: '',
+      toolUses: [],
+      stopReason: 'end_turn' as const,
+      usage: { model: e.model, input_tokens: 1_000, output_tokens: 100, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+    }
+  })
+  const row = async (name: string): Promise<string> =>
+    ((await $.command.run(canopy('show 120'))).text ?? '').split('\n').find(line => line.includes(`● ${name}`)) ?? ''
+  const request = async (effort: 'low' | 'max' | undefined, during: () => Promise<void>, agentId?: string): Promise<void> => {
+    const inFlight = new Promise<void>(resolve => (entered = resolve))
+    const stepping = (async () => {
+      for await (const _ of $.turn.step({ turnId: 't', index: 0, model, messageCount: 1, effort, ...(agentId ? { agentId } : {}) })) {
+        // drain the stream
+      }
+    })()
+    await inFlight
+    await during()
+    release()
+    await stepping
+  }
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect(await row('main')).toMatch(/Opus 5\.5 +▆/)
+  for (const effort of ['high', 'medium']) {
+    await (await $.ui.mount({ ...WELCOME, props: { ...WELCOME.props, model: `Opus 5.5 with ${effort} effort` } })).unmount()
+    await clock.advance(1000)
+    expect(await row('main')).toMatch(effort === 'high' ? /Opus 5\.5   high / : /Opus 5\.5   med /)
+  }
+
+  // A request's own effort shows as it goes out, over the logo's, and stands after the reply.
+  await request('max', async () => expect(await row('main')).toMatch(/Opus 5\.5   max /))
+  await clock.advance(1000)
+  expect(await row('main')).toMatch(/Opus 5\.5   max /)
+  // An agent has its own.
+  await request('low', async () => expect(await row('reviewer')).toMatch(/Opus 5\.5   low /), 'r')
+  expect(await row('main')).toMatch(/Opus 5\.5   max /)
+  // A request sent with none shows none, whatever the logo last said.
+  await request(undefined, async () => {})
+  expect(await row('main')).toMatch(/Opus 5\.5 +▆/)
+
+  // The logo names the model before, so it says nothing of the new one.
+  await request('max', async () => {})
+  model = 'claude-sonnet-5-5'
+  await clock.advance(1000)
+  expect(await row('main')).toMatch(/Sonnet 5\.5 +▆/)
+})

@@ -1,11 +1,11 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, SessionUsage, Timer, TurnUsage } from 'claude-code'
+import type { EngineInterface, Register, SessionUsage, Timer, TurnStepInput, TurnUsage } from 'claude-code'
 
 import type { AgentRow, FamilyTokens, LimitWindow, LoopLive, MainContext, Overrides, ShellWatch } from '../types'
 import { type SessionLog, type UsageLog, addTo, hourOf, keepSessions, merge, sentBy, splitFor, weigh } from './estimate'
 import { atLeast, describeTool } from './format'
 import { type Line, type Seg, buildLines } from './layout'
-import { familyOf } from './palette'
+import { effortFrom, familyOf } from './palette'
 import { overrideFrom, overridesFrom, settingsFrom } from './settings'
 import { EMPTY_WATCH, type ShellRow, endShells, finishedIn, isShellCall, isWatching, readShells } from './shells'
 import { isLive } from './tree'
@@ -37,6 +37,8 @@ const isCollapsed = atom({ plugin: 'context-canopy', key: 'isCollapsed' } as con
 const overrides = atom({ plugin: 'context-canopy', key: 'overrides' } as const, {} as Overrides)
 /** The plan line of the terminal's welcome logo: how the session is billed. */
 const plan = atom({ plugin: 'context-canopy', key: 'plan' } as const, null as string | null)
+/** The model line of the same logo, which names the session's effort before any request does. */
+const logoModel = atom({ plugin: 'context-canopy', key: 'logoModel' } as const, null as string | null)
 /** Each agent's background shells, by agent id, `main` included. */
 const shells = atom({ plugin: 'context-canopy', key: 'shells' } as const, {} as Record<string, ShellWatch>)
 
@@ -49,12 +51,13 @@ let lastError = ''
 /** The last row of each agent's conversation the band has read for shells, so each read takes only what is new. */
 let cursors: Record<string, string> = {}
 /**
- * The plan line the welcome logo was last drawn with. Drawing may not write
- * state, so the logo's hook keeps it here and the one-second poll takes it in.
+ * The plan and model lines the welcome logo was last drawn with. Drawing may
+ * not write state, so the logo's hook keeps them here and the one-second poll
+ * takes them in.
  */
-let welcomePlan: string | null | undefined
-/** The plan line the poll last took in, so a poll with nothing new reads no state. */
-let takenPlan: string | null | undefined
+let welcome: { plan: string | null; model: string | null } | undefined
+/** What the poll last took in, so a poll with nothing new touches no state. */
+let takenWelcome: typeof welcome
 
 /** Text every monospaced face draws a cell to the character: printable ASCII. */
 const PLAIN = /^[\x20-\x7e]+$/
@@ -156,11 +159,13 @@ async function measure($: EngineInterface, withThreshold: boolean): Promise<void
   await apply($, await $.session.usage(withThreshold ? { breakdown: 'summary' } : undefined))
 }
 
-/** Takes in the plan line the welcome logo was drawn with, once it has been. */
-async function followPlan($: EngineInterface): Promise<void> {
-  if (welcomePlan === undefined || welcomePlan === takenPlan) return
-  takenPlan = welcomePlan
-  await update($, plan, () => takenPlan ?? null)
+/** Takes in the plan and model lines the welcome logo was drawn with, once it has been. */
+async function followWelcome($: EngineInterface): Promise<void> {
+  const now = welcome
+  if (!now || (now.plan === takenWelcome?.plan && now.model === takenWelcome?.model)) return
+  takenWelcome = now
+  await update($, plan, () => now.plan)
+  await update($, logoModel, () => now.model)
 }
 
 /** Takes in a fresh reading when the session changed or its cost moved, which `/clear` does without a measure event. */
@@ -172,14 +177,14 @@ async function followUsage($: EngineInterface): Promise<void> {
 
 /**
  * Keeps the main row on the session's model from the start, before any request.
- * On a switch, the last request's model gives way to the new one; otherwise it
- * stands, so a fallback shows.
+ * On a switch, the last request's model and effort give way to the new one;
+ * otherwise they stand, so a fallback shows.
  */
 async function followModel($: EngineInterface): Promise<void> {
   const model = await $.session.model()
   if (!model || model === (await read($, main)).model) return
   await update($, main, before => ({ ...before, model }))
-  await setLoop($, MAIN, { model: undefined })
+  await setLoop($, MAIN, { model: undefined, effort: undefined })
 }
 
 async function pollAgents($: EngineInterface): Promise<void> {
@@ -243,9 +248,9 @@ async function meetAgent($: EngineInterface, id: string, model: string): Promise
   await setLoop($, id, { model })
 }
 
-async function recordStep($: EngineInterface, id: string, model: string, usage: TurnUsage | null): Promise<void> {
+async function recordStep($: EngineInterface, id: string, { model, effort }: TurnStepInput, usage: TurnUsage | null): Promise<void> {
   if (!usage) {
-    await setLoop($, id, { model })
+    await setLoop($, id, { model, effort })
 
     return
   }
@@ -258,6 +263,7 @@ async function recordStep($: EngineInterface, id: string, model: string, usage: 
   const prior = (await read($, loops))[id] ?? {}
   await setLoop($, id, {
     model: usage.model,
+    effort,
     tokens: usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens,
     sent: (prior.sent ?? 0) + sentBy(usage),
     received: (prior.received ?? 0) + usage.output_tokens,
@@ -277,6 +283,10 @@ async function snapshot(
   const allLoops = await read($, loops)
   const mainContext = await read($, main)
   const windows = await read($, limits)
+  const mainLoop = allLoops[MAIN]
+  const mainModel = mainLoop?.model ?? mainContext.model
+  // Until a request says what main's effort is, the welcome logo does.
+  const mainEffort = mainLoop?.effort ?? (mainLoop?.model ? undefined : effortFrom(await read($, logoModel), mainModel))
 
   return buildLines({
     width,
@@ -288,7 +298,7 @@ async function snapshot(
     noLimitReported: !windows.length && !(await read($, limitsSeen)) && (await read($, hasReplied)),
     plan: await read($, plan),
     shells: Object.fromEntries(Object.entries(await read($, shells)).map(([id, watch]) => [id, watch.open])),
-    main: { ...mainContext, ...allLoops[MAIN], model: allLoops[MAIN]?.model ?? mainContext.model },
+    main: { ...mainContext, ...mainLoop, model: mainModel, effort: mainEffort },
     roster: await read($, roster),
     loops: allLoops,
     isCollapsed: collapsed ?? (await read($, isCollapsed)),
@@ -320,8 +330,8 @@ async function setOverrides($: EngineInterface, change: (now: Overrides) => Over
 export const register: Register = on => {
   pending = {}
   boxMono = false
-  welcomePlan = undefined
-  takenPlan = undefined
+  welcome = undefined
+  takenWelcome = undefined
 
   on('session.start', async ($, e, next) => {
     const started = await next(e)
@@ -339,7 +349,7 @@ export const register: Register = on => {
     await quietly(measure($, true).then(() => refreshPlanSplit($)))
     for (const timer of timers) timer.cancel()
     timers = [
-      $.clock.every(1000, () => void quietly(Promise.all([pollAgents($), followModel($), followUsage($), followPlan($)]))),
+      $.clock.every(1000, () => void quietly(Promise.all([pollAgents($), followModel($), followUsage($), followWelcome($)]))),
       $.clock.every(60_000, () => {
         void quietly(flush($))
         // Times the band counts in minutes (a window's reset, how long a shell has run) move with no change of state.
@@ -373,9 +383,11 @@ export const register: Register = on => {
 
   on('turn.step', async function* ($, e, next) {
     if (e.agentId) await quietly(meetAgent($, e.agentId, e.model))
-    const result = yield* next(e)
     const id = e.agentId ?? MAIN
-    await quietly(recordStep($, id, e.model, result.usage))
+    // The request names its effort, so a change with `/effort` shows as soon as one carries it.
+    await quietly(setLoop($, id, { effort: e.effort }))
+    const result = yield* next(e)
+    await quietly(recordStep($, id, e, result.usage))
     // What the reply asks to run next is what the agent is doing. It is read from the reply, so the band hooks no tool call.
     const last = result.toolUses.at(-1)
     if (last) await quietly(setLoop($, id, { activity: describeTool(last.name, toRecord(last.input)) }))
@@ -410,9 +422,9 @@ export const register: Register = on => {
     return { text: collapsed ? 'Context Canopy collapsed to one line.' : 'Context Canopy expanded.' }
   })
 
-  // The welcome logo names how the session is billed. The band reads that line and draws the logo as it is.
+  // The welcome logo names how the session is billed, and its model and effort. The band reads those lines and draws the logo as it is.
   on('ui.render', { component: 'Welcome' }, async ($, e, next) => {
-    if (e.props.isLive) welcomePlan = e.props.plan.trim() || null
+    if (e.props.isLive) welcome = { plan: e.props.plan.trim() || null, model: e.props.model?.trim() || null }
 
     return next(e)
   })

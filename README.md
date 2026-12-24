@@ -8,7 +8,7 @@ Your session, plan limits and every running agent, in one band above the Claude 
 
 </div>
 
-**A new session.** Your model shows straight away. The 5-hour and 7-day windows appear after Claude's first reply.
+**A new session.** Your model shows straight away, and its effort once you send a message. The 5-hour and 7-day windows appear after Claude's first reply.
 
 ![A new session before the first reply: no tokens yet, the plan line waiting for the first reply, and main on Opus 5.5, ready](docs/images/initial.png)
 
@@ -26,7 +26,7 @@ Your session, plan limits and every running agent, in one band above the Claude 
 | --- | --- |
 | **Session** | Tokens and cost for this session, and each model's share |
 | **Plan** | Your plan's limits: how full each is, when it resets, and an estimate of which models used it. On Pro and Max that's the 5-hour and 7-day windows |
-| **Agents** | Every running agent as a tree, however deep: its model, how full its context is, the tokens it has sent and received, how many shells it has left running in the background, and what it is doing right now |
+| **Agents** | Every running agent as a tree, however deep: its model and effort, how full its context is, the tokens it has sent and received, how many shells it has left running in the background, and what it is doing right now |
 
 Two rules keep it quick to read:
 
@@ -129,12 +129,13 @@ The plan's name comes from the plan line of Claude Code's welcome logo, which on
 Each row shows:
 
 ```
-├─● test-writer     Sonnet 5.5  ▆▆▆▆▆▆▆▆▆▆▆▆  59%     ↑112k  ↓6k    $2  Bash: npm test -- orders
-│ │                 │           │             │       │             │   └ what it is doing now
-│ │                 │           │             │       │             └ shells it has left running in the background
-│ │                 │           │             │       └ tokens sent ↑ and received ↓
-│ │                 │           │             └ context used, of the full window: amber, then red, as it nears compacting
-│ │                 │           └ context bar: green, then amber, then red
+├─● test-writer     Sonnet 5.5 high   ▆▆▆▆▆▆▆▆▆▆▆▆  59%     ↑112k  ↓6k    $2  Bash: npm test -- orders
+│ │                 │          │      │             │       │             │   └ what it is doing now
+│ │                 │          │      │             │       │             └ shells it has left running in the background
+│ │                 │          │      │             │       └ tokens sent ↑ and received ↓
+│ │                 │          │      │             └ context used, of the full window: amber, then red, as it nears compacting
+│ │                 │          │      └ context bar: green, then amber, then red
+│ │                 │          └ effort: low, med, high, xhigh or max
 │ │                 └ model, in its colour
 │ └ status: ● running  ◐ waiting  ◌ starting  ○ idle
 └ tree guides showing who started whom
@@ -153,6 +154,8 @@ Context colours are tied to the point where Claude Code **auto-compacts** the co
 These are the same 60% and 90% points as the plan line, and [`/canopy set`](#settings) moves them for both.
 
 The main row names your model from the start, and changes as soon as you switch with `/model`. If a request falls back to another model, the row shows the one that answered.
+
+**Effort** is what each agent's last request asked for, with `medium` shortened to `med`. After `/effort`, main's changes with your next message. It appears with your first message, or from the start in a terminal if you set it for that session with `--effort` or `/effort`, as Claude Code's welcome logo then names it. It's blank for a model that takes no effort.
 
 **Background shells.** A command an agent leaves running in the background, such as a dev server or a test watcher, is counted on that agent's row: `$2` is two shells. The count takes a column of its own, between the token counts and the activity, only while a shell is running, so the band never grows taller for them. It goes down as a command finishes or is stopped, and an agent's shells go when it ends. A command running in the foreground already shows as the agent's activity (`Bash: npm test`).
 
@@ -191,9 +194,13 @@ To see each shell, `/canopy set shells rows` gives each one a row of its own und
 
 ![The collapsed band: one line with session totals, plan percentages, the agent count, one agent needing compaction and main at 37%](docs/images/collapsed.png)
 
-In a narrow terminal the band drops the bars and token counts, shortens model names and keeps every percentage in its column:
+Under 110 columns the bars are half as long, which makes room for each agent's effort without cutting anything else:
 
-![The band in a 60-column terminal, without bars, with percentages still in one column](docs/images/narrow.png)
+![The band in a 96-column terminal: shorter bars, with each agent's effort beside its model](docs/images/compact.png)
+
+In a narrow terminal, under 72 columns, the band drops the bars, efforts and token counts, shortens model names and keeps every percentage in its column:
+
+![The band in a 60-column terminal, without bars or efforts, with percentages still in one column](docs/images/narrow.png)
 
 ## Settings
 
@@ -269,9 +276,9 @@ Context Canopy is a mod: code that hooks events in Claude Code. It reads what ea
 | `session.end` | Saves its numbers on this machine |
 | `session.measure` | Reads the session's context size, auto-compact point, cost and plan limits |
 | `turn.start`, `turn.complete` | Shows `thinking…` beside an agent while it waits for a reply, and clears what it shows when the agent's turn ends. At the start of a turn, looks in its text for a notice that a background shell has finished |
-| `turn.step` | Before a helper agent's first request, notes the model it asks for and brings it into the tree. After each reply, reads its model and token counts, and the name and main argument of the last tool call it asks for, to show what that agent is doing. If the reply asks for a shell command, or the agent has a shell running, it reads the agent's newest conversation rows for the shell's start and finish. The request and the reply pass on unchanged |
+| `turn.step` | Before each request, notes the effort it asks for. Before a helper agent's first request, also notes the model it asks for and brings it into the tree. After each reply, reads its model and token counts, and the name and main argument of the last tool call it asks for, to show what that agent is doing. If the reply asks for a shell command, or the agent has a shell running, it reads the agent's newest conversation rows for the shell's start and finish. The request and the reply pass on unchanged |
 | `command.run` | Answers `/canopy` itself. Every other command passes through untouched |
-| `ui.render` | Draws the band above the prompt. Reads the plan line of Claude Code's welcome logo, and draws the logo as it is |
+| `ui.render` | Draws the band above the prompt. Reads the plan and model lines of Claude Code's welcome logo, and draws the logo as it is |
 
 [PRIVACY.md](PRIVACY.md) sets out exactly what it reads, keeps and adds.
 

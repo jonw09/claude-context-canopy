@@ -444,3 +444,71 @@ describe('bars and numbers', () => {
     expect(colour(/Explore/, /^80%/)).toBe('error')
   })
 })
+
+describe('effort', () => {
+  const MAIN = base().main
+  const team = (width: number, on = true): View =>
+    base({
+      width,
+      main: { ...MAIN, sent: 318_600, received: 18_400, activity: 'Bash: npm test', ...(on ? { effort: 'xhigh' } : {}) },
+      roster: [
+        { id: 'r', type: 'reviewer', description: 'review', status: 'running' },
+        { id: 'x', type: 'Explore', description: 'look', status: 'running' },
+        { id: 'n', type: 'Plan', description: 'plan it', status: 'pending' },
+      ],
+      loops: {
+        r: { model: 'claude-sonnet-5-5', tokens: 120_000, sent: 112_400, received: 6_100, activity: 'Read src/x.ts', ...(on ? { effort: 'medium' } : {}) },
+        x: { model: 'claude-haiku-5-5', tokens: 20_000, sent: 9_000, received: 400, activity: 'Glob src' },
+      },
+    })
+  const lines = (v: View): string[] => buildLines(v).map(text)
+  const starts = (rows: string[], pattern: RegExp): number[] => [...new Set(rows.map(row => row.search(pattern)).filter(i => i >= 0))]
+
+  test('sits beside the model in a column of its own, dim, and blank where a model takes none', async () => {
+    const drawn = buildLines(team(120))
+    const rows = drawn.map(text)
+    expect(find(rows, /● main/)).toMatch(/Opus 5\.5   xhigh  ▆/)
+    expect(find(rows, /reviewer/)).toMatch(/Sonnet 5\.5 med    ▆/)
+    expect(find(rows, /Explore/)).toMatch(/Haiku 5\.5         ▆/)
+    expect(starts(rows, /xhigh|med /)).toHaveLength(1)
+    expect(drawn.flat().find(s => s.text === 'xhigh')).toEqual({ text: 'xhigh', dim: true })
+  })
+
+  test('every column still lines up at every width', async () => {
+    for (let width = 72; width <= 160; width += 1) {
+      const rows = lines(team(width))
+      expect(starts(rows, /▆|·{6}/)).toHaveLength(1)
+      expect(starts(rows, /(?<=▆ +)\d+%|—/)).toHaveLength(1)
+      expect(starts(rows, /↑/)).toHaveLength(1)
+      for (const row of rows) expect(row.length).toBeLessThanOrEqual(width)
+    }
+  })
+
+  test("below 110 columns its room comes from the bars, so nothing after them moves; from there, the bars are whole", async () => {
+    for (const width of [72, 80, 100, 109]) {
+      const after = (on: boolean) => lines(team(width, on)).map(row => row.slice(13 + 20 + 12 + 14))
+      expect(after(true)).toEqual(after(false))
+      expect(find(lines(team(width)), /● main/)).toMatch(/ ▆{6} /)
+    }
+    expect(find(lines(team(110)), /● main/)).toMatch(/ ▆{12} /)
+  })
+
+  test('with none to show, there is no column for it, nor in a narrow band or without the tree', async () => {
+    expect(find(lines(team(120, false)), /● main/)).toMatch(/Opus 5\.5    ▆{12} /)
+    expect(lines(team(60))).toEqual(lines(team(60, false)))
+    const noTree = (on: boolean) => lines({ ...team(100, on), settings: settingsFrom({ agents: false }) })
+    expect(noTree(true)).toEqual(noTree(false))
+  })
+
+  test('an agent that has gone keeps no column open', async () => {
+    const v = team(120, false)
+    expect(lines({ ...v, loops: { ...v.loops, gone: { model: 'claude-opus-5-5', effort: 'max' } } })).toEqual(lines(v))
+  })
+
+  test('a long model name is cut before it, and the note with no limit keeps its words beside a short bar', async () => {
+    const v = team(80)
+    const long = lines({ ...v, main: { ...v.main, model: 'some-long-model-name' }, limits: [], noLimitReported: true, plan: 'API Usage Billing' })
+    expect(find(long, /● main/)).toMatch(/some-long… xhigh  ▆/)
+    expect(find(long, /^Plan Limits/)).toMatch(/API key +no plan limit *$/)
+  })
+})
