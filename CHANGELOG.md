@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/jonw09/claude-context-canopy/compare/v0.5.1...v0.6.0) (2026-12-24)
+
+
+### Features
+
+* show each agent's effort beside its model ([#37](https://github.com/jonw09/claude-context-canopy/issues/37)) ([b084962](https://github.com/jonw09/claude-context-canopy/commit/b08496294edb6aff6f94038173b30018132209f3))
+
 ## [0.5.1](https://github.com/jonw09/claude-context-canopy/compare/v0.5.0...v0.5.1) (2026-12-13)
 
 
