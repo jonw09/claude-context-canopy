@@ -19,10 +19,12 @@ Through Claude Code's plugin API, as the session runs:
 - an agent's newest conversation rows, only after it asks for a shell command or while it has one running in the background, to find a background shell's start and the notice that it has finished. Of those rows it keeps only each shell's ids, its description and its command
 - at the start of each turn, its text, only to look for a notice that a background shell has finished
 - the plan line of Claude Code's welcome logo in the terminal (such as `Claude Enterprise` or `API Usage Billing`), to name your plan when Claude Code reports no limit
+- the model line of the same logo (such as `Opus 5.5 with high effort`), to show your effort before the first request when the logo names it
+- the effort each request asks for
 - the apps attached to the session, for `/canopy status`
 - Claude Code's version number, so the band is drawn in a way that version accepts
 
-The agents' activity, their background shells and the plan's name are held in memory for the session only. They are drawn in the band and never saved or sent anywhere.
+The agents' activity, their efforts, their background shells and the plan's name are held in memory for the session only. They are drawn in the band and never saved or sent anywhere.
 
 ## What it keeps
 

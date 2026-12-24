@@ -28,6 +28,8 @@ export type AgentRow = {
 /** What the band knows of one agent's loop, or of `main`. */
 export type LoopLive = {
   model?: string
+  /** The effort its last request asked for: a level (`low` to `max`) or a number; absent where the model takes none. */
+  effort?: string | number
   /** Input tokens of its last request, which is what its context holds. */
   tokens?: number
   /** Tokens it has sent and received, counted as the session line counts them; for `main`, since this session started here. */
@@ -86,6 +88,7 @@ declare module 'claude-code' {
       isCollapsed: boolean
       overrides: Overrides
       plan: string | null
+      logoModel: string | null
       shells: Record<string, ShellWatch>
     }
   }

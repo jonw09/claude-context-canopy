@@ -1,7 +1,7 @@
 import type { AgentRow, Family, FamilyTokens, LimitWindow, LoopLive, MainContext, Shell } from '../types'
 import { billingFrom } from './billing'
 import { clip, duration, money, pad, tokens, until, windowLabel } from './format'
-import { FAMILIES, FAMILY_COLOUR, HEALTH_COLOUR, type Health, familyName, familyOf, healthOf, modelLabel } from './palette'
+import { FAMILIES, FAMILY_COLOUR, HEALTH_COLOUR, type Health, effortLabel, familyName, familyOf, healthOf, modelLabel } from './palette'
 import type { Settings } from './settings'
 import { type TreeNode, buildTree, flatten } from './tree'
 
@@ -43,6 +43,15 @@ const WIDE = 120
 const KEY = 20
 const KEY_NARROW = 16
 const BAR = 12
+/** The model column, and what it takes when narrow. */
+const MODEL = 12
+const MODEL_NARROW = 8
+/** What an agent's effort adds to the model column, once any agent has one: `Sonnet 5.5 xhigh`. */
+const EFFORT = 6
+/** Below this width the effort's room comes from the bars, so what follows them keeps its columns. */
+const ROOMY = 110
+/** The percentage column, its gap included. */
+const VALUE = 6
 /** The detail column opens with a gutter: `≈` for an estimate, `⚠` for a warning, else blank, so what follows starts in one column. */
 const GUTTER = 2
 /** The sent and received column on agent rows, its gap included. */
@@ -90,6 +99,14 @@ const shellCount = (v: View, id: string): number => (v.settings.shells === 'coun
 const allShells = (v: View): number => (v.settings.shells === 'off' ? 0 : Object.values(v.shells ?? {}).reduce((n, list) => n + list.length, 0))
 /** The column a shell count takes, `$2` and its gap, on every agent row once any agent has one. */
 const COUNT = 4
+/** Whether the agent rows have an effort to show beside their models. A narrow band has no room for it. */
+const hasEffort = (v: View): boolean =>
+  v.width >= NARROW &&
+  v.settings.showAgents &&
+  (v.main.effort !== undefined || flatten(buildTree(v.roster)).some(({ node }) => v.loops[node.id]?.effort !== undefined))
+const modelWidth = (v: View): number => (v.width < NARROW ? MODEL_NARROW : hasEffort(v) ? MODEL + EFFORT : MODEL)
+/** The cells of every bar in the band. */
+const barWidth = (v: View): number => (hasEffort(v) && v.width < ROOMY ? BAR - EFFORT : BAR)
 /** A shell's name in the tree: its own few words, else its command. */
 const shellName = (shell: Shell): string => shell.name || shell.command
 
@@ -123,15 +140,15 @@ function keyWidth(v: View, narrow: boolean): number {
   return Math.max(agents, ...planKeys(v).map(([, key]) => nameWidth(v) + key.length + 1))
 }
 
-/** The cells of a bar `pct` full. Anything above nothing fills one. */
-const cellsOf = (pct: number): number => Math.max(pct > 0 ? 1 : 0, Math.min(BAR, Math.round((pct / 100) * BAR)))
+/** The cells of `size` a bar `pct` full fills. Anything above nothing fills one. */
+const cellsOf = (pct: number, size: number): number => Math.max(pct > 0 ? 1 : 0, Math.min(size, Math.round((pct / 100) * size)))
 
 /**
  * A bar `pct` full in the colours of the models that filled it: a plan
  * window's split, or the session's whole bar of tokens.
  */
-function modelBar(pct: number, parts: [Family, number][]): Line {
-  const filled = cellsOf(pct)
+function modelBar(pct: number, parts: [Family, number][], size: number): Line {
+  const filled = cellsOf(pct, size)
   const sum = total(parts)
   // Each model's cells by its share, the cells left over going to the largest remainders.
   const exact = parts.map(([family, n]) => ({ family, cells: sum ? (n / sum) * filled : 0 }))
@@ -140,14 +157,14 @@ function modelBar(pct: number, parts: [Family, number][]): Line {
   for (const p of [...cells].sort((a, b) => b.cells - b.whole - (a.cells - a.whole))) if (left > 0 && p.cells > 0) (p.whole += 1), (left -= 1)
   const fill = sum ? cells.map(p => seg('▆'.repeat(p.whole), { color: FAMILY_COLOUR[p.family] })) : [seg('▆'.repeat(filled), { color: FAMILY_COLOUR.other })]
 
-  return [...fill, seg('▆'.repeat(BAR - filled), DIM)].filter(s => s.text)
+  return [...fill, seg('▆'.repeat(size - filled), DIM)].filter(s => s.text)
 }
 
 /** An agent's context: how full it is, in its health's colour, green, then amber, then red. */
-function healthBar(pct: number, health: Health): Line {
-  const filled = cellsOf(pct)
+function healthBar(pct: number, health: Health, size: number): Line {
+  const filled = cellsOf(pct, size)
 
-  return [seg('▆'.repeat(filled), { color: HEALTH_COLOUR[health] }), seg('▆'.repeat(BAR - filled), DIM)].filter(s => s.text)
+  return [seg('▆'.repeat(filled), { color: HEALTH_COLOUR[health] }), seg('▆'.repeat(size - filled), DIM)].filter(s => s.text)
 }
 
 /** The models in the session line's legend, the one legend in the band and the key to the plan bars' colours. */
@@ -187,19 +204,20 @@ function column(cells: Line, width: number): Line {
 }
 
 /** `spans`: a row with no model takes that column for its key too, so a long note isn't cut. */
-type Cells = { key: Line; model?: Seg; spans?: true; bar?: Line; value?: Seg; detail: Line | ((room: number) => Line) }
+type Cells = { key: Line; model?: Line; spans?: true; bar?: Line; value?: Seg; detail: Line | ((room: number) => Line) }
 
 /** One row of the grid: label, key, model, bar and value columns, then as much detail as fits. */
 function row(heading: string, c: Cells, v: View, narrow: boolean): Line {
-  const modelWidth = narrow ? 8 : 12
+  const bar = barWidth(v) + 2
   const line = [
     label(heading),
     // A key that fills its column still leaves a space before the model.
     ...(c.spans
-      ? column(c.key, keyWidth(v, narrow) + modelWidth)
-      : [...column(c.key, keyWidth(v, narrow) - 1), seg(' '), ...column(c.model ? [c.model] : [], modelWidth)]),
-    ...(narrow ? [] : column(c.bar ?? [], BAR + 2)),
-    ...column(c.value ? [c.value] : [], 6),
+      ? column(c.key, keyWidth(v, narrow) + modelWidth(v))
+      : [...column(c.key, keyWidth(v, narrow) - 1), seg(' '), ...column(c.model ?? [], modelWidth(v))]),
+    // With no value, what stands in for the bar has that column too, so a note keeps its words beside a short bar.
+    ...(narrow ? [] : column(c.bar ?? [], c.value ? bar : bar + VALUE)),
+    ...(c.value || narrow ? column(c.value ? [c.value] : [], VALUE) : []),
   ]
   const room = v.width - line.reduce((n, s) => n + s.text.length, 0)
 
@@ -231,7 +249,7 @@ function windowCells(w: LimitWindow, v: View, width: number): Cells {
 
   return {
     key: [seg(pad(windowLabel(w.kind), width)), seg(resetKey(w.resetsAt, v.now), DIM)],
-    bar: modelBar(w.percentUsed, parts),
+    bar: modelBar(w.percentUsed, parts, barWidth(v)),
     value: healthSeg(percent(w.percentUsed), health),
     detail: w.percentUsed >= 100 ? [gutter(), LIMITED] : parts.length ? [gutter('≈')] : [],
   }
@@ -267,9 +285,9 @@ function sessionLine(v: View, narrow: boolean): Line {
   const parts = shares(v.sessionTokens)
   const cells: Cells = {
     key: [seg(`${tokens(total(parts))} tok`)],
-    model: v.usd === null ? undefined : seg(money(v.usd)),
+    model: v.usd === null ? undefined : [seg(money(v.usd))],
     // A whole bar split by the models that used the session, the key to the plan bars' colours beside its legend.
-    bar: parts.length ? modelBar(100, parts) : undefined,
+    bar: parts.length ? modelBar(100, parts, barWidth(v)) : undefined,
     detail: room => legend(parts, legendFamilies(v), room),
   }
 
@@ -298,16 +316,27 @@ function countCell(r: Row, v: View, id: string): Seg[] {
 
 const anyCount = (v: View): boolean => v.settings.shells === 'count' && Object.values(v.shells ?? {}).some(list => list.length > 0)
 
+/**
+ * An agent's model in its colour, then its effort, dim, in a column of its own:
+ * `Opus 5.5   high`. With no effort to show, the model has the room to itself.
+ */
+function modelCells(live: LoopLive, narrow: boolean): Line {
+  const colour = { color: FAMILY_COLOUR[familyOf(live.model)] }
+  const model = live.model ? modelLabel(live.model) : '…'
+  if (narrow) return [seg(model.split(' ')[0]!, colour)]
+  if (live.effort === undefined) return [seg(model, colour)]
+
+  return [seg(pad(clip(model, MODEL - 2), MODEL - 1), colour), seg(effortLabel(live.effort), DIM)]
+}
+
 function agentLine(r: Row, v: View, narrow: boolean, heading: string): Line {
-  const family = familyOf(r.live.model)
-  const colour = { color: FAMILY_COLOUR[family] }
-  const model = r.live.model ? modelLabel(r.live.model) : '…'
+  const colour = { color: FAMILY_COLOUR[familyOf(r.live.model)] }
   const context = contextOf(r.live, v.main, v.settings)
   const warning = isHot(r.live, v) ? [healthSeg(r.isMain ? '/compact soon · ' : 'compacts soon · ', 'bad')] : []
   const cells: Cells = {
     key: [seg(r.guides, DIM), seg(`${r.glyph} `, r.isIdle ? DIM : colour), seg(r.name, { bold: true })],
-    model: seg(narrow ? model.split(' ')[0]! : model, colour),
-    bar: context ? healthBar(context.pct, context.health) : [seg('·'.repeat(BAR), DIM)],
+    model: modelCells(r.live, narrow),
+    bar: context ? healthBar(context.pct, context.health, barWidth(v)) : [seg('·'.repeat(barWidth(v)), DIM)],
     value: context ? healthSeg(percent(context.pct), context.health) : seg('—', DIM),
     detail: [
       warning.length ? warnGutter() : gutter(),

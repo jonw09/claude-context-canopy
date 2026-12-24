@@ -41,14 +41,14 @@ try {
 
 const NOW = Date.parse('2026-10-21T10:00:00Z')
 const at = minutes => new Date(NOW + minutes * 60_000).toISOString()
-const MAIN = { model: 'claude-opus-5-5', window: 200_000, compactAt: 167_000 }
+const MAIN = { model: 'claude-opus-5-5', effort: 'xhigh', window: 200_000, compactAt: 167_000 }
 const LIMITS = [
   { kind: 'five_hour', percentUsed: 48, resetsAt: at(134) },
   { kind: 'seven_day', percentUsed: 21, resetsAt: at(6120) },
 ]
 
 const view = patch => ({
-  width: 104,
+  width: 112,
   now: NOW,
   limits: LIMITS,
   planSplit: { five_hour: { opus: 58, sonnet: 27, haiku: 15 }, seven_day: { opus: 64, sonnet: 24, haiku: 12 } },
@@ -74,10 +74,10 @@ const TEAM = {
   ],
   loops: {
     // Sent and received add up to the session's tokens: 337k Opus (main), 190k Sonnet, 85k Haiku.
-    e: { model: 'claude-haiku-5-5', tokens: 36_000, sent: 31_200, received: 2_100, activity: 'Grep "OrderStatus" in src' },
-    r: { model: 'claude-sonnet-5-5', tokens: 118_000, sent: 112_400, received: 6_100, activity: 'Read billing/invoice.ts' },
-    c: { model: 'claude-haiku-5-5', tokens: 154_000, sent: 48_900, received: 2_800, activity: 'Glob src/**/*.ts' },
-    t: { model: 'claude-sonnet-5-5', tokens: 52_000, sent: 63_800, received: 7_700, activity: 'Write tests/orders.test.ts' },
+    e: { model: 'claude-haiku-5-5', effort: 'low', tokens: 36_000, sent: 31_200, received: 2_100, activity: 'Grep "OrderStatus" in src' },
+    r: { model: 'claude-sonnet-5-5', effort: 'high', tokens: 118_000, sent: 112_400, received: 6_100, activity: 'Read billing/invoice.ts' },
+    c: { model: 'claude-haiku-5-5', effort: 'low', tokens: 154_000, sent: 48_900, received: 2_800, activity: 'Glob src/**/*.ts' },
+    t: { model: 'claude-sonnet-5-5', effort: 'medium', tokens: 52_000, sent: 63_800, received: 7_700, activity: 'Write tests/orders.test.ts' },
   },
 }
 
@@ -93,11 +93,11 @@ const CROWD = {
   ],
   loops: {
     ...TEAM.loops,
-    m: { model: 'claude-opus-5-5', tokens: 88_000, sent: 96_300, received: 9_200, activity: 'Read db/schema.sql' },
-    d: { model: 'claude-sonnet-5-5', tokens: 30_000, sent: 28_700, received: 5_400, activity: 'Edit docs/api.md' },
-    s: { model: 'claude-sonnet-5-5', tokens: 160_000, sent: 141_000, received: 6_800, activity: 'Grep "charge(" in src' },
-    p: { model: 'claude-haiku-5-5', tokens: 22_000, sent: 19_800, received: 1_300, activity: 'Bash: npm run bench' },
-    l: { model: 'claude-haiku-5-5', tokens: 12_000, sent: 11_400, received: 900, activity: 'Bash: npm run lint' },
+    m: { model: 'claude-opus-5-5', effort: 'max', tokens: 88_000, sent: 96_300, received: 9_200, activity: 'Read db/schema.sql' },
+    d: { model: 'claude-sonnet-5-5', effort: 'medium', tokens: 30_000, sent: 28_700, received: 5_400, activity: 'Edit docs/api.md' },
+    s: { model: 'claude-sonnet-5-5', effort: 'high', tokens: 160_000, sent: 141_000, received: 6_800, activity: 'Grep "charge(" in src' },
+    p: { model: 'claude-haiku-5-5', effort: 'low', tokens: 22_000, sent: 19_800, received: 1_300, activity: 'Bash: npm run bench' },
+    l: { model: 'claude-haiku-5-5', effort: 'low', tokens: 12_000, sent: 11_400, received: 900, activity: 'Bash: npm run lint' },
   },
   // Sent and received add up to these: 337k Opus (main) and 105.5k (migration-planner), 371.9k Sonnet, 118.4k Haiku.
   sessionTokens: { opus: 442_500, sonnet: 371_900, haiku: 118_400 },
@@ -154,6 +154,7 @@ const SCREENS = [
     v: view({ ...SHELLS, settings: settingsFrom({ shells: 'rows' }) }),
   },
   { file: 'collapsed.png', title: 'Collapsed with /canopy', v: view({ ...TEAM, isCollapsed: true }) },
+  { file: 'compact.png', title: 'A terminal under 110 columns (96 columns)', v: view({ ...TEAM, width: 96 }) },
   { file: 'narrow.png', title: 'A narrow terminal (60 columns)', v: view({ ...TEAM, width: 60 }) },
   {
     file: 'agents-only.png',
